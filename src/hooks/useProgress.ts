@@ -5,11 +5,18 @@ import type {
   RoundResult,
 } from '../types/course';
 
-const STORAGE_KEY = 'door2-progress-v4';
+const STORAGE_KEY = 'door2-progress-v7';
 
-export type ReflectionPicks = {
-  doMoreOfId: string | null;
-  stopId: string | null;
+/**
+ * Inputs collected by the 30-Day Action Plan Builder. Persisted only so a
+ * resume can restore the form. Nothing leaves the browser unless the
+ * learner copies the generated prompt themselves.
+ */
+export type ActionPlanInputs = {
+  role: string;
+  situation: string;
+  focusId: string | null;
+  barrierId: string | null;
 };
 
 export type Progress = {
@@ -18,7 +25,7 @@ export type Progress = {
   discoveredPrincipleIds: string[];
   /** Per-round results, indexed by round id. */
   roundResults: Record<string, RoundResult>;
-  reflection: ReflectionPicks;
+  actionPlan: ActionPlanInputs;
   completedAt: string | null;
 };
 
@@ -26,7 +33,7 @@ export const initialProgress: Progress = {
   phase: { kind: 'landing' },
   discoveredPrincipleIds: [],
   roundResults: {},
-  reflection: { doMoreOfId: null, stopId: null },
+  actionPlan: { role: '', situation: '', focusId: null, barrierId: null },
   completedAt: null,
 };
 
@@ -87,8 +94,8 @@ export function useProgress() {
     [],
   );
 
-  const setReflection = useCallback((picks: Partial<ReflectionPicks>) => {
-    setProgress((p) => ({ ...p, reflection: { ...p.reflection, ...picks } }));
+  const setActionPlan = useCallback((next: Partial<ActionPlanInputs>) => {
+    setProgress((p) => ({ ...p, actionPlan: { ...p.actionPlan, ...next } }));
   }, []);
 
   const completeCourse = useCallback(() => {
@@ -118,7 +125,7 @@ export function useProgress() {
     setPhase,
     recordPrincipleDiscovered,
     recordRoundResult,
-    setReflection,
+    setActionPlan,
     completeCourse,
     reset,
     hasResumableProgress,

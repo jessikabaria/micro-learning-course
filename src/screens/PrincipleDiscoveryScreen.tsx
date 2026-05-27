@@ -3,37 +3,27 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { GameShell } from '../components/GameShell';
 import { HUD } from '../components/HUD';
 import { Button } from '../components/Button';
-import { PrincipleDoor } from '../components/PrincipleDoor';
 import { principles } from '../data/courseContent';
 import { useSound } from '../hooks/useSound';
 import type { Principle, PrincipleId, SignalCategory } from '../types/course';
 
 type Props = {
-  /** Principles already discovered in this session. */
   discoveredIds: string[];
   onDiscover: (principleId: PrincipleId) => void;
   onContinue: () => void;
   onRestart: () => void;
 };
 
-type FocusState =
-  | { kind: 'empty' }
-  | { kind: 'reading'; principle: Principle }
-  | { kind: 'practising'; principle: Principle; sample: SampleSignal };
-
-type SampleSignal = {
-  text: string;
-  category: SignalCategory;
-};
+type CardState =
+  | { kind: 'closed' }
+  | { kind: 'reading' }
+  | { kind: 'practising'; picked: SignalCategory | null }
+  | { kind: 'discovered' };
 
 /**
- * "Learn by doing" replacement for the briefing/tutorial.
- *
- * - 4 doors (one per principle).
- * - Tap a door → focus area shows: title, one-line meaning, two example signals,
- *   then a 1-question mini-task ("Which side does this go on?")
- * - Classify correctly → door unlocks. Else stay open and try again.
- * - Once all 4 unlocked → CTA enables.
+ * Principle Discovery — every card owns its own state and grows with content.
+ * Layout: 2×2 on desktop, single column stack on mobile. No height cap so
+ * cards never clip text.
  */
 export function PrincipleDiscoveryScreen({
   discoveredIds,
@@ -42,143 +32,104 @@ export function PrincipleDiscoveryScreen({
   onRestart,
 }: Props) {
   const sound = useSound();
-  const [activeId, setActiveId] = useState<PrincipleId | null>(null);
-  const [focus, setFocus] = useState<FocusState>({ kind: 'empty' });
-  const [picked, setPicked] = useState<SignalCategory | null>(null);
+  const [stateById, setStateById] = useState<Record<string, CardState>>(() => {
+    const init: Record<string, CardState> = {};
+    principles.forEach((p) => {
+      init[p.id] = discoveredIds.includes(p.id)
+        ? { kind: 'discovered' }
+        : { kind: 'closed' };
+    });
+    return init;
+  });
 
   const allDiscovered = principles.every((p) => discoveredIds.includes(p.id));
 
-  const openDoor = (p: Principle) => {
+  const set = (id: PrincipleId, s: CardState) =>
+    setStateById((prev) => ({ ...prev, [id]: s }));
+
+  const open = (p: Principle) => {
     sound.play('click');
-    setActiveId(p.id);
-    setPicked(null);
-    setFocus({ kind: 'reading', principle: p });
+    set(p.id, { kind: 'reading' });
   };
 
-  const beginPractice = (p: Principle) => {
+  const startPractice = (p: Principle) => {
+    set(p.id, { kind: 'practising', picked: null });
+  };
+
+  const pick = (p: Principle, picked: SignalCategory) => {
     const sample = sampleFor(p);
-    setPicked(null);
-    setFocus({ kind: 'practising', principle: p, sample });
-  };
-
-  const handlePick = (cat: SignalCategory) => {
-    if (focus.kind !== 'practising' || picked !== null) return;
-    setPicked(cat);
-    const correct = cat === focus.sample.category;
+    const correct = picked === sample.category;
     sound.play(correct ? 'strong' : 'risky');
+    set(p.id, { kind: 'practising', picked });
     if (correct) {
-      // small delay so the user sees the green confirmation, then unlock
       window.setTimeout(() => {
-        onDiscover(focus.principle.id);
-        setActiveId(null);
-        setFocus({ kind: 'empty' });
-        setPicked(null);
-      }, 900);
+        onDiscover(p.id);
+        set(p.id, { kind: 'discovered' });
+      }, 700);
     }
   };
 
   return (
     <GameShell
+      maxWidth="3xl"
       header={
         <HUD
           phaseLabel="Step 1 — Discover the principles"
-          context="Tap each door. One quick read each."
+          context="Tap each card. One quick read. One signal each."
           onRestart={onRestart}
         />
       }
       center={
-        <div className="space-y-5">
-          {/* Title + progress dots */}
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-            <div>
-              <h1 className="text-3xl font-extrabold leading-tight tracking-tight text-white sm:text-4xl">
-                Open four doors. Read four signals.
+        <div className="space-y-6">
+          {/* Topline */}
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <div className="max-w-2xl">
+              <h1 className="text-2xl font-extrabold leading-tight tracking-tight text-white sm:text-3xl">
+                Learn the four Door 2 Principles.
               </h1>
-              <p className="mt-2 text-sm leading-relaxed text-slate-300 sm:text-base">
-                Tap a door, see the principle in one line, and route one behaviour
-                signal to "Do more of" or "Stop." Unlock all four to start the game.
+              <p className="mt-2 text-base leading-relaxed text-slate-300">
+                Open each card to see what the principle means in one sentence. Then try
+                a quick read of one behaviour signal — does it build momentum or create
+                drag? Unlock all four to start the games.
               </p>
             </div>
-            <ProgressDots
-              total={principles.length}
-              done={discoveredIds.length}
-            />
+            <ProgressDots total={principles.length} done={discoveredIds.length} />
           </div>
 
-          {/* Door grid */}
-          <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
-            {principles.map((p, i) => {
-              const state = discoveredIds.includes(p.id)
-                ? 'discovered'
-                : activeId === p.id
-                  ? 'active'
-                  : 'closed';
+          {/* 2×2 grid */}
+          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+            {principles.map((p) => {
+              const state = stateById[p.id] ?? { kind: 'closed' };
               return (
-                <PrincipleDoor
+                <PrincipleCard
                   key={p.id}
                   principle={p}
                   state={state}
-                  index={i}
-                  onClick={() => openDoor(p)}
+                  onOpen={() => open(p)}
+                  onStartPractice={() => startPractice(p)}
+                  onPick={(c) => pick(p, c)}
                 />
               );
             })}
           </div>
 
-          {/* Focus area */}
-          <div className="min-h-[280px]">
-            <AnimatePresence mode="wait">
-              {focus.kind === 'empty' && (
-                <motion.div
-                  key="empty"
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  className="flex h-full min-h-[260px] flex-col items-center justify-center rounded-3xl border border-dashed border-white/15 bg-slate-950/35 p-8 text-center backdrop-blur-xl"
-                >
-                  <p className="text-lg font-semibold text-white sm:text-xl">
-                    {allDiscovered
-                      ? 'All four doors are open.'
-                      : 'Tap any door to begin.'}
-                  </p>
-                  <p className="mt-1.5 max-w-md text-sm text-slate-300">
-                    {allDiscovered
-                      ? 'Ready to play. The game uses these same principles.'
-                      : 'Each principle takes about 15 seconds to discover.'}
-                  </p>
-                  {allDiscovered && (
-                    <Button
-                      size="lg"
-                      onClick={() => {
-                        sound.play('complete');
-                        onContinue();
-                      }}
-                      className="mt-5"
-                    >
-                      Start Round 1
-                    </Button>
-                  )}
-                </motion.div>
-              )}
-
-              {focus.kind === 'reading' && (
-                <ReadingPanel
-                  key={`reading-${focus.principle.id}`}
-                  principle={focus.principle}
-                  onPractise={() => beginPractice(focus.principle)}
-                />
-              )}
-
-              {focus.kind === 'practising' && (
-                <PractisePanel
-                  key={`practising-${focus.principle.id}`}
-                  principle={focus.principle}
-                  sample={focus.sample}
-                  picked={picked}
-                  onPick={handlePick}
-                />
-              )}
-            </AnimatePresence>
+          {/* Continue */}
+          <div className="flex flex-col items-center gap-2 sm:flex-row sm:justify-end">
+            {!allDiscovered && (
+              <p className="text-sm text-slate-400">
+                Unlock all four to start the game ({discoveredIds.length} / {principles.length}).
+              </p>
+            )}
+            <Button
+              size="lg"
+              disabled={!allDiscovered}
+              onClick={() => {
+                sound.play('complete');
+                onContinue();
+              }}
+            >
+              Start Round 1
+            </Button>
           </div>
         </div>
       }
@@ -186,153 +137,204 @@ export function PrincipleDiscoveryScreen({
   );
 }
 
+// ─── Card ──────────────────────────────────────────────────────────────────
+
+function PrincipleCard({
+  principle,
+  state,
+  onOpen,
+  onStartPractice,
+  onPick,
+}: {
+  principle: Principle;
+  state: CardState;
+  onOpen: () => void;
+  onStartPractice: () => void;
+  onPick: (cat: SignalCategory) => void;
+}) {
+  const isClosed = state.kind === 'closed';
+  const isDiscovered = state.kind === 'discovered';
+  const tone = isDiscovered
+    ? 'border-emerald-400/40 bg-gradient-to-br from-emerald-500/10 to-emerald-700/5'
+    : isClosed
+      ? 'border-white/15 bg-slate-950/55'
+      : 'border-brand-coral/40 bg-gradient-to-br from-brand-coral/10 via-brand-magenta/10 to-brand-electric/10 shadow-[0_0_50px_-15px_rgba(255,107,44,0.55)]';
+
+  // Always render as a div so the inner buttons (e.g. Try one signal, Pick options)
+  // are not nested inside a <button>. The closed state has a single button overlay.
+  return (
+    <div
+      className={`group relative flex w-full flex-col overflow-hidden rounded-3xl border-2 p-5 backdrop-blur-xl transition-all sm:p-6 ${tone}`}
+    >
+      <div className="flex items-start justify-between">
+        <div className="font-mono text-[11px] tracking-widest text-slate-400">
+          Principle {principle.glyph}
+        </div>
+        {isDiscovered && (
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/40 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest text-emerald-200">
+            <Check />
+            Unlocked
+          </span>
+        )}
+      </div>
+
+      <AnimatePresence mode="wait" initial={false}>
+        {state.kind === 'closed' && (
+          <motion.div
+            key="closed"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            className="relative"
+          >
+            <h3 className="mt-3 text-2xl font-extrabold leading-tight tracking-tight text-white sm:text-[26px]">
+              {principle.title.replace(/\.$/, '')}
+            </h3>
+            <p className="mt-2 text-sm leading-relaxed text-slate-400">
+              Tap to open and try one signal.
+            </p>
+            <div className="mt-5">
+              <Button
+                onClick={onOpen}
+                aria-label={`Open principle ${principle.glyph}: ${principle.title}`}
+              >
+                Open
+              </Button>
+            </div>
+
+            {/* Decorative big glyph in the corner */}
+            <div
+              aria-hidden
+              className="pointer-events-none absolute right-0 top-0 select-none text-[100px] font-extrabold leading-none tracking-tight text-white/[0.06] sm:text-[120px]"
+            >
+              {principle.glyph}
+            </div>
+          </motion.div>
+        )}
+
+        {state.kind === 'reading' && (
+          <motion.div
+            key="reading"
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.25 }}
+            className="space-y-4"
+          >
+            <h3 className="mt-3 text-2xl font-extrabold leading-tight tracking-tight text-white sm:text-[26px]">
+              {principle.title.replace(/\.$/, '')}
+            </h3>
+            <p className="text-base leading-relaxed text-slate-200">
+              {principle.tagline}
+            </p>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <ExampleRow tone="do" text={principle.doMoreOf[0]} />
+              <ExampleRow tone="stop" text={principle.stop[0]} />
+            </div>
+            <Button onClick={onStartPractice} className="w-full sm:w-auto">
+              Try one signal
+            </Button>
+          </motion.div>
+        )}
+
+        {state.kind === 'practising' && (
+          <motion.div
+            key="practising"
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.25 }}
+            className="space-y-4"
+          >
+            <div className="text-[10px] font-bold uppercase tracking-widest text-brand-coral">
+              {principle.title.replace(/\.$/, '')} · Try one
+            </div>
+            <p className="text-lg font-semibold leading-snug text-white sm:text-xl">
+              {sampleFor(principle).text}
+            </p>
+            <div className="grid grid-cols-2 gap-2.5">
+              <ChoiceTile
+                tone="do"
+                label="Do more of"
+                disabled={state.picked !== null}
+                isSelected={state.picked === 'doMoreOf'}
+                isCorrect={
+                  state.picked === 'doMoreOf' &&
+                  sampleFor(principle).category === 'doMoreOf'
+                }
+                isWrong={
+                  state.picked === 'doMoreOf' &&
+                  sampleFor(principle).category !== 'doMoreOf'
+                }
+                onClick={() => onPick('doMoreOf')}
+              />
+              <ChoiceTile
+                tone="stop"
+                label="Stop"
+                disabled={state.picked !== null}
+                isSelected={state.picked === 'stop'}
+                isCorrect={
+                  state.picked === 'stop' &&
+                  sampleFor(principle).category === 'stop'
+                }
+                isWrong={
+                  state.picked === 'stop' &&
+                  sampleFor(principle).category !== 'stop'
+                }
+                onClick={() => onPick('stop')}
+              />
+            </div>
+            {state.picked !== null && (
+              <FeedbackLine correct={state.picked === sampleFor(principle).category} />
+            )}
+          </motion.div>
+        )}
+
+        {state.kind === 'discovered' && (
+          <motion.div
+            key="discovered"
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.3 }}
+            className="space-y-3"
+          >
+            <h3 className="mt-3 text-2xl font-extrabold leading-tight tracking-tight text-white sm:text-[26px]">
+              {principle.title.replace(/\.$/, '')}
+            </h3>
+            <p className="text-base leading-relaxed text-slate-200">
+              {principle.tagline}
+            </p>
+            <p className="text-sm font-semibold text-emerald-200">
+              You will see signals from this principle in the games.
+            </p>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
 function ProgressDots({ total, done }: { total: number; done: number }) {
   return (
-    <div className="flex items-center gap-2 text-xs text-slate-400">
-      <span className="font-mono uppercase tracking-widest">
+    <div className="flex items-center gap-2 text-sm text-slate-300">
+      <span className="font-mono text-xs uppercase tracking-widest text-slate-400">
         {done} / {total}
       </span>
       <div className="flex items-center gap-1">
         {Array.from({ length: total }).map((_, i) => (
           <span
             key={i}
-            className={`h-2 w-6 rounded-full ${
-              i < done ? 'bg-gradient-to-r from-brand-electric to-brand-coral' : 'bg-white/10'
+            className={`h-2 w-7 rounded-full ${
+              i < done
+                ? 'bg-gradient-to-r from-brand-electric to-brand-coral'
+                : 'bg-white/10'
             }`}
             aria-hidden
           />
         ))}
       </div>
     </div>
-  );
-}
-
-function ReadingPanel({
-  principle,
-  onPractise,
-}: {
-  principle: Principle;
-  onPractise: () => void;
-}) {
-  return (
-    <motion.div
-      initial={{ opacity: 0, y: 10 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, y: -8 }}
-      transition={{ duration: 0.3 }}
-      className="grid gap-4 rounded-3xl border border-white/15 bg-slate-950/65 p-5 backdrop-blur-xl shadow-2xl sm:p-6 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end"
-    >
-      <div className="space-y-3">
-        <div className="text-[10px] font-mono uppercase tracking-widest text-brand-coral">
-          Principle {principle.glyph}
-        </div>
-        <h2 className="text-2xl font-extrabold leading-tight tracking-tight text-white sm:text-3xl">
-          {principle.title.replace(/\.$/, '')}
-        </h2>
-        <p className="max-w-xl text-base leading-relaxed text-slate-200">
-          {oneLineMeaning(principle)}
-        </p>
-        <div className="grid gap-2 sm:grid-cols-2">
-          <ExampleRow tone="do" text={principle.doMoreOf[0]} />
-          <ExampleRow tone="stop" text={principle.stop[0]} />
-        </div>
-      </div>
-      <div className="flex flex-col items-stretch gap-2 sm:items-end lg:items-stretch lg:justify-end">
-        <Button size="lg" onClick={onPractise} className="lg:min-w-[200px]">
-          Try one signal
-        </Button>
-        <p className="text-xs text-slate-400 lg:text-right">
-          15 seconds. Then this principle is unlocked.
-        </p>
-      </div>
-    </motion.div>
-  );
-}
-
-function PractisePanel({
-  principle,
-  sample,
-  picked,
-  onPick,
-}: {
-  principle: Principle;
-  sample: SampleSignal;
-  picked: SignalCategory | null;
-  onPick: (cat: SignalCategory) => void;
-}) {
-  const correct = picked !== null && picked === sample.category;
-  const wrong = picked !== null && picked !== sample.category;
-
-  return (
-    <motion.div
-      initial={{ opacity: 0, y: 10 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, y: -8 }}
-      transition={{ duration: 0.3 }}
-      className="rounded-3xl border border-white/15 bg-slate-950/65 p-5 backdrop-blur-xl shadow-2xl sm:p-6"
-    >
-      <div className="flex items-center justify-between">
-        <div className="text-[10px] font-mono uppercase tracking-widest text-brand-coral">
-          Principle {principle.glyph} · Try one
-        </div>
-        <div className="text-[10px] font-mono uppercase tracking-widest text-slate-400">
-          Pick a side to unlock
-        </div>
-      </div>
-
-      <p className="mt-3 text-2xl font-semibold leading-snug text-white sm:text-3xl">
-        {sample.text}
-      </p>
-
-      <div className="mt-5 grid grid-cols-2 gap-3 sm:gap-4">
-        <ChoiceTile
-          tone="do"
-          label="Do more of"
-          shortcut="←"
-          disabled={picked !== null}
-          isSelected={picked === 'doMoreOf'}
-          isCorrect={picked === 'doMoreOf' && sample.category === 'doMoreOf'}
-          isWrong={picked === 'doMoreOf' && sample.category !== 'doMoreOf'}
-          onClick={() => onPick('doMoreOf')}
-        />
-        <ChoiceTile
-          tone="stop"
-          label="Stop"
-          shortcut="→"
-          disabled={picked !== null}
-          isSelected={picked === 'stop'}
-          isCorrect={picked === 'stop' && sample.category === 'stop'}
-          isWrong={picked === 'stop' && sample.category !== 'stop'}
-          onClick={() => onPick('stop')}
-        />
-      </div>
-
-      <AnimatePresence>
-        {picked !== null && (
-          <motion.div
-            initial={{ opacity: 0, y: 4 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0 }}
-            className={`mt-4 rounded-xl border px-4 py-3 text-sm font-medium ${
-              correct
-                ? 'border-emerald-400/40 bg-emerald-500/10 text-emerald-100'
-                : 'border-amber-400/40 bg-amber-500/10 text-amber-100'
-            }`}
-          >
-            {correct
-              ? 'Strong read. Door unlocked.'
-              : 'Not the move here. Try the other side.'}
-            {wrong && (
-              <span className="mt-2 block text-xs text-amber-100/80">
-                Hint: this behaviour {sample.category === 'doMoreOf'
-                  ? 'creates momentum — that goes in "Do more of."'
-                  : 'creates drag or risk — that goes in "Stop."'}
-              </span>
-            )}
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </motion.div>
   );
 }
 
@@ -347,7 +349,7 @@ function ExampleRow({ tone, text }: { tone: 'do' | 'stop'; text: string }) {
       <div className="text-[10px] font-bold uppercase tracking-widest opacity-90">
         {label}
       </div>
-      <div className="mt-0.5 text-sm leading-relaxed text-white">{text}</div>
+      <div className="mt-0.5 text-sm leading-snug text-white">{text}</div>
     </div>
   );
 }
@@ -355,7 +357,6 @@ function ExampleRow({ tone, text }: { tone: 'do' | 'stop'; text: string }) {
 function ChoiceTile({
   tone,
   label,
-  shortcut,
   onClick,
   disabled,
   isSelected,
@@ -364,7 +365,6 @@ function ChoiceTile({
 }: {
   tone: 'do' | 'stop';
   label: string;
-  shortcut: string;
   onClick: () => void;
   disabled: boolean;
   isSelected: boolean;
@@ -373,8 +373,8 @@ function ChoiceTile({
 }) {
   const baseTone =
     tone === 'do'
-      ? 'border-emerald-400/40 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-100'
-      : 'border-rose-400/40 bg-rose-500/10 hover:bg-rose-500/20 text-rose-100';
+      ? 'border-emerald-400/40 bg-emerald-500/10 hover:bg-emerald-500/20'
+      : 'border-rose-400/40 bg-rose-500/10 hover:bg-rose-500/20';
   const ring = isCorrect
     ? 'ring-2 ring-emerald-400/70 shadow-[0_0_30px_-10px_rgba(16,185,129,0.6)]'
     : isWrong
@@ -382,56 +382,59 @@ function ChoiceTile({
       : isSelected
         ? 'ring-2 ring-white/40'
         : '';
-
   return (
     <button
       type="button"
       onClick={onClick}
       disabled={disabled}
-      className={`flex flex-col items-center gap-1 rounded-2xl border-2 px-4 py-5 text-center transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-coral focus-visible:ring-offset-2 focus-visible:ring-offset-brand-navy disabled:cursor-not-allowed ${baseTone} ${ring}`}
+      className={`flex h-12 items-center justify-center rounded-xl border-2 px-3 text-base font-extrabold tracking-tight text-white transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-coral focus-visible:ring-offset-2 focus-visible:ring-offset-brand-navy disabled:cursor-not-allowed ${baseTone} ${ring}`}
     >
-      <span className="text-xl font-extrabold tracking-tight text-white sm:text-2xl">
-        {label}
-      </span>
-      <span className="text-[10px] tracking-widest opacity-80">{shortcut}</span>
+      {label}
     </button>
   );
 }
 
-function oneLineMeaning(p: Principle): string {
-  // Drop trailing colon/period and collapse the source tagline into one short
-  // sentence. The current taglines are already one-liners; this guards against
-  // accidental edits adding more.
-  const t = p.tagline.replace(/\s+/g, ' ').trim();
-  // Take the first sentence only
-  const first = t.split(/(?<=[.!?])\s+/)[0];
-  return first.replace(/\.$/, '.') ?? t;
+function FeedbackLine({ correct }: { correct: boolean }) {
+  return (
+    <p
+      className={`text-sm font-medium ${
+        correct ? 'text-emerald-200' : 'text-amber-200'
+      }`}
+    >
+      {correct ? 'Strong read. Card unlocked.' : 'Not the move here. Try the other side.'}
+    </p>
+  );
 }
 
-function sampleFor(p: Principle): SampleSignal {
-  // Use a stable bullet from each principle's existing data so the
-  // mini-task matches what the learner just read.
-  // We pick a bullet that is NOT the one shown in the read panel (index 0)
-  // so the user does not just memorise the last thing they saw.
-  const useDoMore = useSampleAsDoMore(p.id);
-  const items = useDoMore ? p.doMoreOf : p.stop;
+function Check() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      className="h-3 w-3"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="3"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      <polyline points="20 6 9 17 4 12" />
+    </svg>
+  );
+}
+
+// ─── Sample picker ────────────────────────────────────────────────────────
+type Sample = { text: string; category: SignalCategory };
+
+function sampleFor(p: Principle): Sample {
+  const useDo: Record<string, boolean> = {
+    'raise-bar': true,
+    'turn-action': false,
+    'thrive-change': true,
+    'move-fast': false,
+  };
+  const isDo = useDo[p.id] ?? true;
+  const items = isDo ? p.doMoreOf : p.stop;
   const text = items[1] ?? items[0];
-  return { text, category: useDoMore ? 'doMoreOf' : 'stop' };
-}
-
-function useSampleAsDoMore(id: string): boolean {
-  // Alternate by principle so half the mini-tasks are "Do more of" and half
-  // are "Stop", so the user has to think rather than match a pattern.
-  switch (id) {
-    case 'raise-bar':
-      return true;
-    case 'turn-action':
-      return false;
-    case 'thrive-change':
-      return true;
-    case 'move-fast':
-      return false;
-    default:
-      return true;
-  }
+  return { text, category: isDo ? 'doMoreOf' : 'stop' };
 }

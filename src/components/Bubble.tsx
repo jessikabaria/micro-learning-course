@@ -1,75 +1,85 @@
 import { motion } from 'framer-motion';
 import type { GameItem } from '../types/course';
 
+type Resolution = 'strong' | 'risk' | 'missed' | null;
+
 type Props = {
   item: GameItem;
-  /** Horizontal position 0..1, where 0 is far right (just spawned) and 1 is far left (about to expire). */
-  progress: number;
-  /** Vertical lane 0..1 within the play area. */
+  /** Width of the play area in px. Used to set the entry x. */
+  areaWidth: number;
+  /** Vertical lane 0..1 inside the play area. */
   lane: number;
-  /** Visual diameter in px (responsive ranges set by caller via CSS too). */
+  /** End-to-end drift duration in seconds. */
+  driftSeconds: number;
+  /** Diameter in px. */
   size: number;
   focused: boolean;
-  resolution?: 'strong' | 'risk' | 'missed' | null;
+  resolution: Resolution;
   onClick: () => void;
 };
 
 /**
- * A floating behaviour bubble. Position is computed by the parent so the
- * bubble itself stays purely visual. The bubble is a real <button> for
- * keyboard accessibility, and shows short text inside.
+ * A drifting behaviour bubble. Position uses absolute + a single linear
+ * `x` target (right → left over driftSeconds). When `resolution` is set,
+ * the drift target is replaced by a short "burst" animation so the
+ * bubble freezes and pops in place instead of continuing to drift.
  */
 export function Bubble({
   item,
-  progress,
+  areaWidth,
   lane,
+  driftSeconds,
   size,
   focused,
   resolution,
   onClick,
 }: Props) {
-  // X: drift right → left across the play area
-  const x = `calc(${(1 - progress) * 100}% - ${size / 2}px)`;
-  // Y: lane lerped within the area minus the bubble height
-  const y = `calc(${lane * 100}% - ${size / 2}px)`;
+  const tone =
+    resolution === 'strong'
+      ? 'border-emerald-300/90 bg-emerald-500/35 text-emerald-50 shadow-emerald-400/40'
+      : resolution === 'risk'
+        ? 'border-rose-300/90 bg-rose-500/35 text-rose-50 shadow-rose-400/40'
+        : resolution === 'missed'
+          ? 'border-amber-300/70 bg-amber-500/25 text-amber-100 shadow-amber-400/30'
+          : focused
+            ? 'border-brand-coral/80 bg-gradient-to-br from-brand-coral/25 via-brand-magenta/20 to-brand-electric/20 text-white shadow-[0_0_60px_-8px_rgba(255,107,44,0.7)]'
+            : 'border-white/30 bg-slate-950/70 text-white shadow-black/40';
 
-  const tone = resolution === 'strong'
-    ? 'border-emerald-300/90 bg-emerald-500/30 text-emerald-50 shadow-emerald-400/40'
-    : resolution === 'risk'
-      ? 'border-rose-300/90 bg-rose-500/30 text-rose-50 shadow-rose-400/40'
-      : resolution === 'missed'
-        ? 'border-amber-300/70 bg-amber-500/20 text-amber-100 shadow-amber-400/30'
-        : focused
-          ? 'border-brand-coral/70 bg-gradient-to-br from-brand-coral/20 via-brand-magenta/15 to-brand-electric/15 text-white shadow-[0_0_50px_-10px_rgba(255,107,44,0.7)]'
-          : 'border-white/25 bg-slate-950/65 text-white shadow-black/40';
+  const animateProps = resolution
+    ? { scale: 1.18, opacity: 0 }
+    : { x: -size, scale: 1, opacity: 1 };
+
+  const transition = resolution
+    ? { duration: 0.4, ease: 'easeOut' as const }
+    : {
+        x: { duration: driftSeconds, ease: 'linear' as const },
+        scale: { duration: 0.3 },
+        opacity: { duration: 0.3 },
+      };
 
   return (
     <motion.button
       type="button"
       onClick={onClick}
-      initial={{ scale: 0.6, opacity: 0 }}
-      animate={{
-        scale: 1,
-        opacity: resolution === 'missed' ? 0.6 : 1,
-        x,
-        y,
+      initial={{ x: areaWidth, scale: 0.6, opacity: 0 }}
+      animate={animateProps}
+      transition={transition}
+      style={{
+        position: 'absolute',
+        left: 0,
+        top: `calc(${lane * 100}% - ${size / 2}px)`,
+        width: size,
+        height: size,
       }}
-      exit={{
-        scale: resolution ? 1.3 : 0.4,
-        opacity: 0,
-        transition: { duration: 0.4 },
-      }}
-      transition={{ type: 'spring', stiffness: 70, damping: 18 }}
-      style={{ width: size, height: size, position: 'absolute', left: 0, top: 0 }}
-      className={`group flex select-none items-center justify-center rounded-full border-2 px-3 backdrop-blur-xl transition-shadow focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-coral focus-visible:ring-offset-2 focus-visible:ring-offset-brand-navy ${tone}`}
+      className={`group flex select-none items-center justify-center rounded-full border-2 px-4 backdrop-blur-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-coral focus-visible:ring-offset-2 focus-visible:ring-offset-brand-navy ${tone}`}
       aria-label={`Behaviour signal: ${item.text}`}
     >
-      <span className="line-clamp-4 text-center text-[11px] font-semibold leading-snug sm:text-xs">
+      <span className="text-center text-sm font-semibold leading-snug sm:text-[15px]">
         {item.text}
       </span>
       {focused && !resolution && (
         <span
-          className="pointer-events-none absolute -top-2 left-1/2 -translate-x-1/2 rounded-full border border-brand-coral/60 bg-brand-coral/30 px-2 py-0.5 text-[9px] font-bold uppercase tracking-widest text-orange-100"
+          className="pointer-events-none absolute -top-3 left-1/2 -translate-x-1/2 rounded-full border border-brand-coral/60 bg-brand-coral/30 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-widest text-orange-50"
           aria-hidden
         >
           Focused

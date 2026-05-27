@@ -5,9 +5,6 @@ export type PrincipleId =
   | 'move-fast';
 
 // ─── Verdict / feedback model ──────────────────────────────────────────────
-// Used for Decision Lab–style nuanced feedback. The game itself has a binary
-// `category` per item; the verdict is computed at result time based on
-// correctness, streak, and difficulty.
 export type Verdict = 'strong' | 'reasonable' | 'risky' | 'missed';
 
 export type VerdictMeta = {
@@ -20,7 +17,8 @@ export type VerdictMeta = {
 export type Principle = {
   id: PrincipleId;
   title: string;
-  glyph: string;            // e.g. "01"
+  glyph: string;
+  /** One-sentence meaning, kept short for the discovery cards. */
   tagline: string;
   doMoreOf: string[];
   stop: string[];
@@ -31,42 +29,78 @@ export type SignalCategory = 'doMoreOf' | 'stop';
 
 export type Difficulty = 'easy' | 'medium' | 'hard';
 
-export type GameItem = {
+export type FeedbackLabel =
+  | 'Strong signal'
+  | 'Useful but incomplete'
+  | 'Risk building'
+  | 'Missed signal';
+
+/**
+ * A short workplace scene that the learner classifies. Used by the Round 1
+ * Scenario Signal Scanner. Round 2 (Signal Burst) reuses behaviour bullets.
+ */
+export type Scenario = {
   id: string;
-  /** Short workplace behaviour, 5–10 words. Same length across categories. */
+  /** 1–2 sentence workplace scene, similar in length across all scenarios. */
   text: string;
   category: SignalCategory;
   principleId: PrincipleId;
   difficulty: Difficulty;
-  /** Why this behaviour matters — shown after the answer. */
+  /** Short coaching sentence shown after the answer. */
   feedback: string;
-  /** What this behaviour leads to in practice. */
-  consequence: string;
-  /** Optional: extra coaching for ambiguous cases. */
-  coachingNote?: string;
 };
 
-/** Which mini-game powers the round. */
-export type RoundMechanic = 'signal-scanner' | 'signal-burst';
+/** Used by Round 2 (Signal Burst). Bullets, not scenarios. */
+export type GameItem = {
+  id: string;
+  text: string;
+  category: SignalCategory;
+  principleId: PrincipleId;
+  difficulty: Difficulty;
+  feedback: string;
+  consequence: string;
+};
+
+/** Round 3 — Principle Portals. */
+export type PortalSignal = {
+  id: string;
+  /** Short workplace behaviour signal. */
+  text: string;
+  /** Which Door 2 principle this signal points to. */
+  correctPrincipleId: PrincipleId;
+  /** Whether this signal is something to do more of, or stop. */
+  category: SignalCategory;
+  /** 1–2 sentences explaining why the correct principle + correct action is the right read. */
+  why: string;
+};
+
+/** Which mini-game powers a round. */
+export type RoundMechanic =
+  | 'scenario-scanner'
+  | 'signal-burst'
+  | 'principle-portals';
 
 export type Round = {
   id: string;
   title: string;
-  /** Short coaching: what the learner is practising in this round. */
   description: string;
   mechanic: RoundMechanic;
+  /** scenario-scanner: ids in scenarios.ts. signal-burst: ids in gameItems.ts. */
   itemIds: string[];
-  /** Signal-burst specific: how fast bubbles drift, in seconds end-to-end. */
+  /** signal-burst tuning: end-to-end drift seconds. */
   driftSeconds?: number;
 };
 
 export type GameItemResult = {
   itemId: string;
-  /** What the learner picked, or null if they ran out of time. */
   picked: SignalCategory | null;
   correct: boolean;
-  /** ms taken to classify (null if timed out). */
   responseMs: number | null;
+  /**
+   * Verdict, set by Round 3 (Principle Portals) where partial credit is
+   * possible. Other rounds leave this undefined.
+   */
+  verdict?: 'strong' | 'partial' | 'missed';
 };
 
 export type RoundResult = {
@@ -76,17 +110,11 @@ export type RoundResult = {
   score: number;
 };
 
-// ─── Reflection ────────────────────────────────────────────────────────────
-export type ReflectionOption = {
-  id: string;
-  label: string;
-  principleId: PrincipleId;
-};
-
 // ─── Phase state machine ───────────────────────────────────────────────────
 export type Phase =
   | { kind: 'landing' }
   | { kind: 'discovery' }
   | { kind: 'game'; roundIndex: number }
   | { kind: 'debrief' }
+  | { kind: 'action-plan' }
   | { kind: 'achievement' };

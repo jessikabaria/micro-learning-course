@@ -3,9 +3,10 @@
  *   DOOR 2 PRINCIPLES — Source-of-truth principles content
  *
  *   Edit any string here to update the course copy. Save and the dev
- *   server hot-reloads. Game items live in `gameItems.ts`. Round
- *   structure lives in `rounds.ts`. Reflection options live in
- *   `reflection.ts`.
+ *   server hot-reloads. Round 1 scenarios live in `scenarios.ts`. Round 2
+ *   bullets live in `gameItems.ts`. Round 3 portal signals live in
+ *   `portalSignals.ts`. Round structure lives in `rounds.ts`. Action plan
+ *   focus and barrier options live in `actionPlanOptions.ts`.
  *
  *   Note: Do NOT invent new Door 2 Principles. The four principles
  *   below come verbatim from Okta's Door 2 source content.

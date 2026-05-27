@@ -3,14 +3,12 @@ import { motion } from 'framer-motion';
 import { GameShell } from '../components/GameShell';
 import { HUD } from '../components/HUD';
 import { Button } from '../components/Button';
-import { CommitmentCard } from '../components/CommitmentCard';
 import { rounds } from '../data/rounds';
 import { useSound } from '../hooks/useSound';
-import type { Progress, ReflectionPicks } from '../hooks/useProgress';
+import type { Progress } from '../hooks/useProgress';
 
 type Props = {
   progress: Progress;
-  reflection: ReflectionPicks;
   onRestart: () => void;
 };
 
@@ -23,12 +21,11 @@ function tier(strong: number, total: number) {
   return 'Door 2 Recruit';
 }
 
-export function AchievementScreen({ progress, reflection, onRestart }: Props) {
+export function AchievementScreen({ progress, onRestart }: Props) {
   const sound = useSound();
 
   const summary = useMemo(() => {
     let strong = 0;
-    let other = 0;
     let bestStreak = 0;
     let totalScore = 0;
     let totalItems = 0;
@@ -41,16 +38,20 @@ export function AchievementScreen({ progress, reflection, onRestart }: Props) {
       r.results.forEach((res) => {
         totalItems += 1;
         if (res.correct) strong += 1;
-        else other += 1;
       });
     });
 
-    return { strong, other, bestStreak, totalScore, totalItems };
+    return { strong, bestStreak, totalScore, totalItems };
   }, [progress.roundResults]);
 
   const tierName = tier(summary.strong, summary.totalItems);
   const judgementPct =
     summary.totalItems === 0 ? 0 : Math.round((summary.strong / summary.totalItems) * 100);
+
+  // Was the plan ready when they reached this screen? Soft signal.
+  const planReady =
+    progress.actionPlan.role.trim().length > 0 &&
+    progress.actionPlan.situation.trim().length > 0;
 
   useEffect(() => {
     sound.play('finish');
@@ -59,12 +60,13 @@ export function AchievementScreen({ progress, reflection, onRestart }: Props) {
 
   return (
     <GameShell
+      maxWidth="3xl"
       header={<HUD phaseLabel="Mission complete" context="Replay any time" />}
       center={
         <div className="mx-auto w-full max-w-3xl space-y-6">
-          {/* Badge + tier — centred hero */}
+          {/* Hero — badge + tier */}
           <motion.div
-            initial={{ scale: 0.6, opacity: 0, rotate: -6 }}
+            initial={{ scale: 0.7, opacity: 0, rotate: -4 }}
             animate={{ scale: 1, opacity: 1, rotate: 0 }}
             transition={{ type: 'spring', stiffness: 220, damping: 16 }}
             className="relative overflow-hidden rounded-3xl border border-white/15 bg-slate-950/65 p-6 text-center backdrop-blur-xl shadow-2xl sm:p-8"
@@ -81,12 +83,28 @@ export function AchievementScreen({ progress, reflection, onRestart }: Props) {
             </h1>
           </motion.div>
 
-          {/* Stats */}
+          {/* Stat tiles */}
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <Tile label="Total score" value={`${summary.totalScore}`} accent="text-white" />
-            <Tile label="Judgement" value={`${judgementPct}%`} accent="text-brand-coral" />
-            <Tile label="Strong reads" value={`${summary.strong}`} accent="text-emerald-300" />
-            <Tile label="Best streak" value={`${summary.bestStreak}`} accent="text-white" />
+            <Tile
+              label="Total score"
+              value={`${summary.totalScore}`}
+              accent="text-white"
+            />
+            <Tile
+              label="Judgement"
+              value={`${judgementPct}%`}
+              accent="text-brand-coral"
+            />
+            <Tile
+              label="Strong reads"
+              value={`${summary.strong}`}
+              accent="text-emerald-300"
+            />
+            <Tile
+              label="Best streak"
+              value={`${summary.bestStreak}`}
+              accent="text-white"
+            />
           </div>
 
           {/* Per-round bars */}
@@ -102,11 +120,11 @@ export function AchievementScreen({ progress, reflection, onRestart }: Props) {
                 const pct = items === 0 ? 0 : (correct / items) * 100;
                 return (
                   <li key={round.id} className="flex items-center gap-3">
-                    <div className="w-28 shrink-0 sm:w-32">
+                    <div className="w-32 shrink-0 sm:w-40">
                       <div className="text-[10px] font-mono tracking-widest text-slate-400">
                         Round 0{i + 1}
                       </div>
-                      <div className="text-xs font-semibold text-white">
+                      <div className="text-sm font-semibold text-white">
                         {round.title}
                       </div>
                     </div>
@@ -125,11 +143,17 @@ export function AchievementScreen({ progress, reflection, onRestart }: Props) {
             </ul>
           </div>
 
-          {/* Commitment */}
-          <CommitmentCard
-            doMoreOfId={reflection.doMoreOfId}
-            stopId={reflection.stopId}
-          />
+          {/* Action plan reminder */}
+          <div className="rounded-2xl border border-white/10 bg-gradient-to-br from-brand-electric/10 via-brand-magenta/10 to-brand-coral/10 p-5 backdrop-blur-xl sm:p-6">
+            <div className="text-[10px] font-bold uppercase tracking-widest text-brand-coral">
+              30-day plan
+            </div>
+            <p className="mt-1 text-base leading-relaxed text-white sm:text-lg">
+              {planReady
+                ? 'Your Gemini prompt is built from your run. If you copied it, paste it into Gemini to generate your plan.'
+                : 'Build your 30-day plan any time — it pulls from your run automatically.'}
+            </p>
+          </div>
 
           <div className="flex justify-center">
             <Button

@@ -2,17 +2,18 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { GameShell } from '../components/GameShell';
 import { HUD } from '../components/HUD';
-import { BehaviourCard } from '../components/BehaviourCard';
 import { ZoneTarget } from '../components/ZoneTarget';
 import { RoundCoachingPanel } from '../components/RoundCoachingPanel';
 import { Button } from '../components/Button';
 import { rounds } from '../data/rounds';
-import { getGameItem } from '../data/gameItems';
+import { scenarios } from '../data/scenarios';
 import { useSound } from '../hooks/useSound';
+import { principles } from '../data/courseContent';
 import type {
-  GameItem,
+  Difficulty,
   GameItemResult,
   Round,
+  Scenario,
   SignalCategory,
 } from '../types/course';
 
@@ -34,17 +35,14 @@ const POINTS_WRONG = -5;
 const STREAK_BONUS = 2;
 
 type Phase = 'play' | 'feedback' | 'coaching';
-
-type Pending = {
-  picked: SignalCategory;
-  correct: boolean;
-};
+type Pending = { picked: SignalCategory; correct: boolean };
 
 /**
- * Round 1 — Signal Scanner.
+ * Round 1 — Scenario Signal Scanner.
  *
- * Single, centred play column. No side rails. Slim stat strip on top so the
- * card and zones can breathe. Per-card feedback is a single short chip.
+ * Single-column, full-width centred play. No side rails. One main
+ * instruction at a time. After each pick: a short feedback label + one
+ * coaching sentence — never a long panel.
  */
 export function GameScreen({
   roundIndex,
@@ -56,11 +54,11 @@ export function GameScreen({
   const sound = useSound();
   const round: Round = rounds[roundIndex];
 
-  const items = useMemo<GameItem[]>(() => {
-    const list = round.itemIds
-      .map((id) => getGameItem(id))
-      .filter(Boolean) as GameItem[];
-    return shuffle(list);
+  const items = useMemo<Scenario[]>(() => {
+    // Resolve in the order defined in rounds.ts so difficulty ramps as authored.
+    return round.itemIds
+      .map((id) => scenarios.find((s) => s.id === id))
+      .filter(Boolean) as Scenario[];
   }, [round.itemIds]);
 
   const [phase, setPhase] = useState<Phase>('play');
@@ -78,6 +76,7 @@ export function GameScreen({
 
   const item = items[activeIndex];
   const total = items.length;
+  const progressPct = ((activeIndex + (phase === 'feedback' ? 1 : 0)) / total) * 100;
 
   const classify = useCallback(
     (picked: SignalCategory) => {
@@ -100,16 +99,16 @@ export function GameScreen({
     [phase, item, streak, sound],
   );
 
-  // Keyboard
+  // Keyboard: Left/A = Stop, Right/D = Do more of (per the brief)
   useEffect(() => {
     if (phase !== 'play') return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'ArrowLeft' || e.key.toLowerCase() === 'a') {
         e.preventDefault();
-        classify('doMoreOf');
+        classify('stop');
       } else if (e.key === 'ArrowRight' || e.key.toLowerCase() === 'd') {
         e.preventDefault();
-        classify('stop');
+        classify('doMoreOf');
       }
     };
     window.addEventListener('keydown', onKey);
@@ -128,23 +127,23 @@ export function GameScreen({
         sound.play('complete');
         setPhase('coaching');
       }
-    }, 950);
+    }, 1100);
     return () => window.clearTimeout(t);
   }, [phase, activeIndex, total, sound]);
 
-  // Persist results when entering coaching
+  // Persist
   useEffect(() => {
     if (phase === 'coaching') {
+      // Adapt scenario results into GameItemResult shape (scenario id is the itemId).
       onRoundComplete(round.id, results, bestStreak, score);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase]);
 
-  const progressPct = ((activeIndex + (phase === 'feedback' ? 1 : 0)) / total) * 100;
-
   if (phase === 'coaching') {
     return (
       <GameShell
+        maxWidth="2xl"
         header={
           <HUD
             phaseLabel={`Round ${roundIndex + 1} of ${totalRounds} — ${round.title}`}
@@ -167,6 +166,7 @@ export function GameScreen({
 
   return (
     <GameShell
+      maxWidth="3xl"
       header={
         <HUD
           phaseLabel={`Round ${roundIndex + 1} of ${totalRounds} — ${round.title}`}
@@ -175,86 +175,74 @@ export function GameScreen({
         />
       }
       center={
-        <div className="mx-auto w-full max-w-3xl space-y-5">
-          {/* Slim top strip: score · streak · round progress */}
-          <div className="flex items-center gap-3">
+        <div className="mx-auto w-full max-w-3xl space-y-6">
+          {/* Top stats — score · streak · progress */}
+          <div className="grid grid-cols-3 gap-3">
             <Stat label="Score" value={score} accent="text-white" />
             <Stat
               label="Streak"
               value={streak}
               accent={streak > 0 ? 'text-brand-coral' : 'text-slate-300'}
             />
-            <div className="flex-1">
-              <div className="rounded-2xl border border-white/10 bg-slate-950/55 px-3 py-2.5 backdrop-blur-xl">
-                <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-widest text-slate-400">
-                  <span>Round progress</span>
-                  <span className="tabular-nums">
-                    {Math.min(activeIndex + 1, total)} / {total}
-                  </span>
-                </div>
-                <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
-                  <motion.div
-                    className="h-full rounded-full bg-gradient-to-r from-brand-electric via-brand-magenta to-brand-coral"
-                    initial={false}
-                    animate={{ width: `${progressPct}%` }}
-                    transition={{ type: 'spring', stiffness: 130, damping: 22 }}
-                  />
-                </div>
+            <div className="rounded-2xl border border-white/10 bg-slate-950/55 px-4 py-3 backdrop-blur-xl">
+              <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-widest text-slate-400">
+                <span>Round</span>
+                <span className="tabular-nums">
+                  {Math.min(activeIndex + 1, total)} / {total}
+                </span>
+              </div>
+              <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+                <motion.div
+                  className="h-full rounded-full bg-gradient-to-r from-brand-electric via-brand-magenta to-brand-coral"
+                  initial={false}
+                  animate={{ width: `${progressPct}%` }}
+                  transition={{ type: 'spring', stiffness: 130, damping: 22 }}
+                />
               </div>
             </div>
           </div>
 
-          {/* Card */}
-          <div className="relative">
+          {/* The scene */}
+          <div className="relative overflow-hidden rounded-3xl border border-white/15 bg-slate-950/65 p-6 backdrop-blur-xl shadow-2xl sm:p-8 lg:p-10">
             <AnimatePresence mode="wait">
               {item && (
                 <motion.div
                   key={`${round.id}-${activeIndex}-${phase}`}
-                  initial={{ opacity: 0, y: 16, scale: 0.97 }}
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  initial={{ opacity: 0, y: 14 }}
+                  animate={{ opacity: 1, y: 0 }}
                   exit={{
                     opacity: 0,
                     x:
                       phase === 'feedback' && pending
                         ? pending.picked === 'doMoreOf'
-                          ? -160
-                          : 160
+                          ? 160
+                          : -160
                         : 0,
-                    transition: { duration: 0.35 },
+                    transition: { duration: 0.4 },
                   }}
                   transition={{ type: 'spring', stiffness: 130, damping: 18 }}
                 >
-                  <BehaviourCard
-                    item={item}
-                    resolution={
-                      phase === 'feedback' && pending
-                        ? pending.correct
-                          ? 'strong'
-                          : 'risk'
-                        : null
-                    }
-                  />
+                  <SceneView item={item} pending={pending} />
                 </motion.div>
               )}
             </AnimatePresence>
 
-            {/* Verdict chip + score float */}
+            {/* +/- chip in corner */}
             <AnimatePresence>
               {phase === 'feedback' && pending && (
                 <motion.div
                   key="flash"
-                  initial={{ opacity: 0, y: 10, scale: 0.85 }}
+                  initial={{ opacity: 0, y: 10, scale: 0.9 }}
                   animate={{ opacity: 1, y: 0, scale: 1 }}
                   exit={{ opacity: 0, y: -10 }}
-                  transition={{ duration: 0.3 }}
-                  className={`pointer-events-none absolute right-4 top-4 inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-bold backdrop-blur ${
+                  className={`pointer-events-none absolute right-5 top-5 inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-bold backdrop-blur ${
                     pending.correct
-                      ? 'border-emerald-300/60 bg-emerald-500/20 text-emerald-100 shadow-[0_0_30px_-10px_rgba(16,185,129,0.6)]'
-                      : 'border-rose-300/60 bg-rose-500/20 text-rose-100 shadow-[0_0_30px_-10px_rgba(244,63,94,0.6)]'
+                      ? 'border-emerald-300/60 bg-emerald-500/20 text-emerald-100'
+                      : 'border-rose-300/60 bg-rose-500/20 text-rose-100'
                   }`}
                 >
                   <span>{pending.correct ? 'Strong signal' : 'Risk building'}</span>
-                  <span className="rounded-full bg-white/15 px-2 py-0.5 tabular-nums text-[10px]">
+                  <span className="rounded-full bg-white/20 px-2 py-0.5 text-[10px] tabular-nums">
                     {pending.correct
                       ? `+${POINTS_CORRECT + streak * STREAK_BONUS}`
                       : `${POINTS_WRONG}`}
@@ -264,38 +252,23 @@ export function GameScreen({
             </AnimatePresence>
           </div>
 
-          {/* Zones */}
-          <div className="grid grid-cols-2 gap-3 sm:gap-4">
-            <ZoneTarget
-              category="doMoreOf"
-              shortcutHint="← or A"
-              onActivate={() => classify('doMoreOf')}
-              disabled={phase !== 'play'}
-            />
+          {/* Action zones — left = Stop, right = Do more of (per brief) */}
+          <div className="grid grid-cols-2 gap-3 sm:gap-5">
             <ZoneTarget
               category="stop"
-              shortcutHint="→ or D"
+              shortcutHint="A or ←"
               onActivate={() => classify('stop')}
               disabled={phase !== 'play'}
             />
+            <ZoneTarget
+              category="doMoreOf"
+              shortcutHint="D or →"
+              onActivate={() => classify('doMoreOf')}
+              disabled={phase !== 'play'}
+            />
           </div>
 
-          {/* Inline feedback (one short coaching line under the zones) */}
-          <div aria-live="polite" className="min-h-[36px]">
-            {phase === 'feedback' && pending && item && (
-              <motion.p
-                key={`fb-${activeIndex}`}
-                initial={{ opacity: 0, y: 4 }}
-                animate={{ opacity: 1, y: 0 }}
-                className={`text-center text-sm leading-relaxed ${
-                  pending.correct ? 'text-emerald-100/90' : 'text-rose-100/90'
-                }`}
-              >
-                {item.feedback}
-              </motion.p>
-            )}
-          </div>
-
+          {/* End round early */}
           <div className="flex items-center justify-end">
             <Button
               variant="ghost"
@@ -313,6 +286,47 @@ export function GameScreen({
   );
 }
 
+function SceneView({
+  item,
+  pending,
+}: {
+  item: Scenario;
+  pending: Pending | null;
+}) {
+  const principle = principles.find((p) => p.id === item.principleId);
+  return (
+    <div>
+      <div className="mb-5 flex items-center gap-3 text-xs uppercase tracking-widest text-slate-400">
+        <span>Scene</span>
+        <span className="text-white/30">·</span>
+        <DifficultyChip difficulty={item.difficulty} />
+        {principle && (
+          <span className="ml-auto font-mono text-[11px]">
+            {principle.glyph} · {principle.title.replace(/\.$/, '')}
+          </span>
+        )}
+      </div>
+      <p className="text-2xl font-semibold leading-snug text-white sm:text-[26px] lg:text-3xl">
+        {item.text}
+      </p>
+      <p
+        aria-live="polite"
+        className={`mt-5 min-h-[28px] text-sm font-medium leading-relaxed sm:text-base ${
+          pending
+            ? pending.correct
+              ? 'text-emerald-200'
+              : 'text-rose-200'
+            : 'text-slate-400'
+        }`}
+      >
+        {pending
+          ? item.feedback
+          : 'Decide what this behaviour deserves. Boost it as Do more of if it builds momentum, or clear it as Stop if it creates drag, delay, or risk.'}
+      </p>
+    </div>
+  );
+}
+
 function Stat({
   label,
   value,
@@ -323,20 +337,27 @@ function Stat({
   accent: string;
 }) {
   return (
-    <div className="rounded-2xl border border-white/10 bg-slate-950/55 px-4 py-2.5 backdrop-blur-xl">
+    <div className="rounded-2xl border border-white/10 bg-slate-950/55 px-4 py-3 backdrop-blur-xl">
       <div className="text-[10px] font-bold uppercase tracking-widest text-slate-400">
         {label}
       </div>
-      <div className={`text-xl font-extrabold tabular-nums ${accent}`}>{value}</div>
+      <div className={`text-2xl font-extrabold tabular-nums ${accent}`}>
+        {value}
+      </div>
     </div>
   );
 }
 
-function shuffle<T>(arr: T[]): T[] {
-  const a = arr.slice();
-  for (let i = a.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [a[i], a[j]] = [a[j], a[i]];
-  }
-  return a;
+function DifficultyChip({ difficulty }: { difficulty: Difficulty }) {
+  const map: Record<Difficulty, string> = {
+    easy: 'Simple',
+    medium: 'Moderate',
+    hard: 'Nuanced',
+  };
+  return (
+    <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-widest text-slate-300">
+      <span className="h-1.5 w-1.5 rounded-full bg-brand-coral" aria-hidden />
+      {map[difficulty]}
+    </span>
+  );
 }

@@ -5,7 +5,9 @@ import { LandingScreen } from './screens/LandingScreen';
 import { PrincipleDiscoveryScreen } from './screens/PrincipleDiscoveryScreen';
 import { GameScreen } from './screens/GameScreen';
 import { SignalBurstScreen } from './screens/SignalBurstScreen';
+import { PrinciplePortalsScreen } from './screens/PrinciplePortalsScreen';
 import { DebriefScreen } from './screens/DebriefScreen';
+import { ActionPlanScreen } from './screens/ActionPlanScreen';
 import { AchievementScreen } from './screens/AchievementScreen';
 import { rounds } from './data/rounds';
 import { useProgress } from './hooks/useProgress';
@@ -13,10 +15,9 @@ import type { PrincipleId } from './types/course';
 
 /**
  * Course flow:
- *   landing → discovery → round 0 (Signal Scanner)
- *           → round 1 (Signal Burst) → debrief → achievement
- *
- * Each round screen is selected by `round.mechanic`.
+ *   landing → discovery → R1 (Scenario Signal Scanner)
+ *           → R2 (Signal Burst) → R3 (Principle Portals)
+ *           → debrief (analysis) → action-plan (Gemini prompt) → achievement
  */
 export default function App() {
   const {
@@ -24,7 +25,7 @@ export default function App() {
     setPhase,
     recordPrincipleDiscovered,
     recordRoundResult,
-    setReflection,
+    setActionPlan,
     completeCourse,
     reset,
     hasResumableProgress,
@@ -48,7 +49,10 @@ export default function App() {
   };
 
   const restartFromAnywhere = () => {
-    if (typeof window !== 'undefined' && !window.confirm('Restart the game? Your progress will be cleared.')) {
+    if (
+      typeof window !== 'undefined' &&
+      !window.confirm('Restart the game? Your progress will be cleared.')
+    ) {
       return;
     }
     reset();
@@ -100,6 +104,18 @@ export default function App() {
             />
           );
         }
+        if (round.mechanic === 'principle-portals') {
+          return (
+            <PrinciplePortalsScreen
+              key={`portals-${phase.roundIndex}`}
+              roundIndex={phase.roundIndex}
+              totalRounds={rounds.length}
+              onRoundComplete={recordRoundResult}
+              onAdvance={advance}
+              onRestart={restartFromAnywhere}
+            />
+          );
+        }
         return (
           <GameScreen
             key={`scanner-${phase.roundIndex}`}
@@ -117,8 +133,17 @@ export default function App() {
           <DebriefScreen
             key="debrief"
             progress={progress}
-            picks={progress.reflection}
-            onPick={setReflection}
+            onContinue={() => setPhase({ kind: 'action-plan' })}
+            onRestart={restartFromAnywhere}
+          />
+        );
+
+      case 'action-plan':
+        return (
+          <ActionPlanScreen
+            key="action-plan"
+            progress={progress}
+            onChange={setActionPlan}
             onContinue={() => completeCourse()}
             onRestart={restartFromAnywhere}
           />
@@ -129,7 +154,6 @@ export default function App() {
           <AchievementScreen
             key="achievement"
             progress={progress}
-            reflection={progress.reflection}
             onRestart={() => {
               reset();
               setTimeout(() => setPhase({ kind: 'landing' }), 0);
