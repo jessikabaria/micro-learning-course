@@ -1,0 +1,17 @@
+node_modules
+dist
+dist-ssr
+.DS_Store
+.vscode/*
+!.vscode/extensions.json
+*.local
+.env
+.env.local
+*.log
+
+# TypeScript build cache
+*.tsbuildinfo
+
+# tsc emits these for vite.config.ts during `tsc -b`; keep only the .ts source
+vite.config.js
+vite.config.d.ts
